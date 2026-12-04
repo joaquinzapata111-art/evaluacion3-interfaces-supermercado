@@ -1,0 +1,310 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SuperMarket Gestión - Sistema de Pedidos</title>
+  <link rel="stylesheet" href="css/styles.css" />
+</head>
+<body>
+  <!-- HEAD (RIU 1: Logo arriba izquierda, barra de menú abajo, botón Logout arriba derecha) -->
+  <header class="app-header">
+    <div class="header-top">
+      <div class="brand-logo" onclick="navigateTo('home')">
+        <span class="logo-icon">🛒</span>
+        <div>
+          <h1>SuperMarket Gestión</h1>
+          <small>Cadena de Supermercados</small>
+        </div>
+      </div>
+      <div id="user-session-bar" class="session-bar hidden">
+        <span id="header-role-badge" class="role-badge"></span>
+        <button id="btn-logout" class="btn btn-danger" onclick="logout()">Cerrar Sesión (Logout)</button>
+      </div>
+    </div>
+    <nav id="main-nav" class="main-nav" aria-label="Menú principal">
+      <ul id="nav-list">
+        <li><a href="#home" data-view="home" class="active">Home</a></li>
+      </ul>
+    </nav>
+  </header>
+
+  <!-- BODY (RIU 1 - RIU 10) -->
+  <main class="app-body">
+    <!-- VISTA HOME / LOGIN (RIU 2) -->
+    <section id="view-home" class="view-section">
+      <!-- Formulario de Login -->
+      <div id="login-container" class="card login-card">
+        <h2>Control de Acceso</h2>
+        <p class="subtitle">Ingrese sus credenciales para acceder al sistema.</p>
+        <form id="login-form" novalidate>
+          <div class="form-group">
+            <label for="login-user">Usuario</label>
+            <input type="text" id="login-user" placeholder="Ej: admin o user" autocomplete="off" required />
+          </div>
+          <div class="form-group">
+            <label for="login-pass">Contraseña</label>
+            <input type="password" id="login-pass" placeholder="Ingrese su contraseña" required />
+          </div>
+          <button type="submit" class="btn btn-primary btn-block">Ingresar</button>
+        </form>
+        <div class="credentials-hint">
+          <strong>Credenciales de prueba:</strong><br />
+          Admin: <code>admin</code> / <code>admin123</code> | User: <code>user</code> / <code>user123</code>
+        </div>
+      </div>
+
+      <!-- Dashboard tras Login Exitoso (RIU 2) -->
+      <div id="dashboard-container" class="card dashboard-card hidden">
+        <h2 id="welcome-message">Bienvenido USUARIO</h2>
+        <p id="dashboard-desc">Seleccione una opción en la barra de menú superior para comenzar.</p>
+        <div id="dashboard-cards" class="quick-links"></div>
+      </div>
+    </section>
+
+    <!-- VISTA PEDIDOS - PERFIL USER (RIU 4) -->
+    <section id="view-pedidos" class="view-section hidden">
+      <div class="card">
+        <h2 id="pedidos-form-title">Ingreso de Pedidos</h2>
+        <form id="pedido-form" novalidate>
+          <input type="hidden" id="edit-pedido-id" value="" />
+          <div class="form-grid">
+            <div class="form-group">
+              <label for="ped-nombre">Nombre Completo *</label>
+              <input type="text" id="ped-nombre" maxlength="255" placeholder="Solo texto (máx. 255 caracteres)" />
+            </div>
+            <div class="form-group">
+              <label for="ped-run">RUN * (Formato: 12.345.678-K)</label>
+              <input type="text" id="ped-run" maxlength="255" placeholder="12.345.678-K" />
+            </div>
+            <div class="form-group">
+              <label for="ped-telefono">Teléfono * (Formato: +56987654321)</label>
+              <input type="text" id="ped-telefono" maxlength="12" placeholder="+56987654321" />
+            </div>
+            <div class="form-group">
+              <label for="ped-correo">Correo Electrónico *</label>
+              <input type="email" id="ped-correo" placeholder="nombre@apellido.cl" />
+            </div>
+            <div class="form-group full-width">
+              <label for="ped-direccion">Dirección *</label>
+              <input type="text" id="ped-direccion" maxlength="255" placeholder="Calle, número, comuna" />
+            </div>
+          </div>
+
+          <h3>Detalle del Pedido</h3>
+          <div class="table-controls">
+            <button type="button" class="btn btn-secondary" onclick="agregarFilaPedido()">+ Agregar fila</button>
+            <button type="button" class="btn btn-outline" onclick="eliminarFilaPedido()">- Eliminar fila</button>
+          </div>
+          <div id="detalle-table-wrapper" class="table-wrapper">
+            <table class="data-table" id="tabla-detalle-pedido">
+              <thead>
+                <tr>
+                  <th>Cantidad (Máx. 100)</th>
+                  <th>Producto (Buscador mín. 3 letras)</th>
+                  <th>Valor Unitario (CLP)</th>
+                  <th>Valor Venta (CLP)</th>
+                </tr>
+              </thead>
+              <tbody id="detalle-tbody"></tbody>
+            </table>
+          </div>
+
+          <div class="total-bar">
+            <label for="ped-total">Total Pedido (CLP):</label>
+            <input type="text" id="ped-total" value="$0" disabled />
+          </div>
+
+          <div class="form-actions">
+            <button type="button" class="btn btn-outline" onclick="confirmarBorrarPedido()">Borrar</button>
+            <button type="submit" class="btn btn-primary">Enviar Pedido</button>
+          </div>
+        </form>
+      </div>
+    </section>
+
+    <!-- VISTA PEDIDOS INGRESADOS - PERFIL USER (RIU 5) -->
+    <section id="view-pedidos-ingresados" class="view-section hidden">
+      <div class="card">
+        <h2>Pedidos Ingresados</h2>
+        <div class="table-wrapper">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>Sel.</th>
+                <th>NÚMERO PEDIDO</th>
+                <th>NOMBRE COMPLETO</th>
+                <th>CORREO</th>
+                <th>TELÉFONO</th>
+                <th>TOTAL</th>
+              </tr>
+            </thead>
+            <tbody id="tbody-pedidos-ingresados"></tbody>
+          </table>
+        </div>
+        <div class="form-actions">
+          <button type="button" class="btn btn-secondary" onclick="editarPedidoSeleccionado()">Editar</button>
+          <button type="button" class="btn btn-danger" onclick="eliminarPedidoSeleccionado()">Eliminar</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- VISTA PRODUCTOS - PERFIL ADMIN (RIU 6, 6.1, 6.2, 6.3) -->
+    <section id="view-productos" class="view-section hidden">
+      <div id="productos-list-panel" class="card">
+        <h2>Gestión de Productos</h2>
+        <div class="table-wrapper">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>Sel.</th>
+                <th>PRODUCTO_NÚMERO</th>
+                <th>NOMBRE</th>
+                <th>CANTIDAD</th>
+                <th>VALOR (CLP)</th>
+                <th>ESTADO</th>
+              </tr>
+            </thead>
+            <tbody id="tbody-productos"></tbody>
+          </table>
+        </div>
+        <div class="form-actions">
+          <button type="button" class="btn btn-primary" onclick="abrirFormProducto('crear')">Ingresar</button>
+          <button type="button" class="btn btn-secondary" onclick="abrirFormProducto('editar')">Editar</button>
+          <button type="button" class="btn btn-danger" onclick="eliminarProductoSeleccionado()">Eliminar</button>
+        </div>
+      </div>
+
+      <!-- Formulario Ingresar / Editar Producto (RIU 6.1 y 6.2) -->
+      <div id="productos-form-panel" class="card hidden">
+        <h2 id="prod-form-title">Ingresar Producto</h2>
+        <form id="producto-form" novalidate>
+          <input type="hidden" id="prod-mode" value="crear" />
+          <div class="form-grid">
+            <div class="form-group">
+              <label for="prod-numero">Producto Número *</label>
+              <input type="text" id="prod-numero" placeholder="Ej: PRD-006" />
+            </div>
+            <div class="form-group">
+              <label for="prod-nombre">Nombre del Producto *</label>
+              <input type="text" id="prod-nombre" placeholder="Ej: Tallarines N°5" />
+            </div>
+            <div class="form-group">
+              <label for="prod-cantidad">Cantidad (Stock) *</label>
+              <input type="number" id="prod-cantidad" min="0" placeholder="0" />
+            </div>
+            <div class="form-group">
+              <label for="prod-valor">Valor Unitario (CLP) *</label>
+              <input type="number" id="prod-valor" min="1" placeholder="1290" />
+            </div>
+            <div class="form-group">
+              <label for="prod-estado">Estado *</label>
+              <select id="prod-estado">
+                <option value="Habilitado">Habilitado</option>
+                <option value="Deshabilitado">Deshabilitado</option>
+              </select>
+            </div>
+          </div>
+          <p id="prod-rule-note" class="info-note"></p>
+          <div class="form-actions">
+            <button type="button" class="btn btn-outline" onclick="confirmarBorrarFormProducto()">Borrar</button>
+            <button type="button" class="btn btn-secondary" onclick="confirmarVolverProductos()">Volver</button>
+            <button type="submit" class="btn btn-primary">Guardar</button>
+          </div>
+        </form>
+      </div>
+    </section>
+
+    <!-- VISTA PROCESAMIENTO DE PEDIDO - PERFIL ADMIN (RIU 7) -->
+    <section id="view-procesamiento" class="view-section hidden">
+      <!-- PASO 1: Listado -->
+      <div id="proc-paso-1" class="card">
+        <h2>Procesamiento de Pedido - Paso 1: Selección</h2>
+        <div class="table-wrapper">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>Sel.</th>
+                <th>NÚMERO PEDIDO</th>
+                <th>NOMBRE COMPLETO</th>
+                <th>CORREO</th>
+                <th>TELÉFONO</th>
+                <th>TOTAL</th>
+                <th>ESTADO V.B.</th>
+              </tr>
+            </thead>
+            <tbody id="tbody-procesamiento"></tbody>
+          </table>
+        </div>
+        <div class="form-actions">
+          <button type="button" class="btn btn-primary" onclick="iniciarPaso2Procesamiento()">Procesar</button>
+        </div>
+      </div>
+
+      <!-- PASO 2: Visto Bueno -->
+      <div id="proc-paso-2" class="card hidden">
+        <h2>Procesamiento de Pedido - Paso 2: Visto Bueno</h2>
+        <div id="proc-readonly-details" class="readonly-box"></div>
+        <div class="form-grid" style="margin-top: 1rem;">
+          <div class="form-group">
+            <label for="proc-vb">Visto Bueno (V.B.) *</label>
+            <select id="proc-vb" onchange="onCambioVB()">
+              <option value="">-- Seleccione --</option>
+              <option value="Si">Si</option>
+              <option value="No">No</option>
+              <option value="Pendiente">Pendiente</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label for="proc-enviar">Enviar a *</label>
+            <select id="proc-enviar" disabled onchange="validarPaso2Aceptar()">
+              <option value="">-- Seleccione destino --</option>
+              <option value="Producción">Producción</option>
+              <option value="Bodega">Bodega</option>
+            </select>
+          </div>
+        </div>
+        <div class="form-actions">
+          <button type="button" class="btn btn-outline" onclick="volverPaso1Procesamiento()">Volver</button>
+          <button type="button" id="btn-proc-aceptar" class="btn btn-primary" disabled onclick="aceptarProcesamiento()">Aceptar</button>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- FOOT (RIU 1: Misma información de menú en hipervínculos + copyright + redes) -->
+  <footer class="app-footer">
+    <div class="footer-content">
+      <div class="footer-links">
+        <strong>Navegación:</strong>
+        <ul id="footer-nav-list">
+          <li><a href="#home" onclick="navigateTo('home'); return false;">Home</a></li>
+        </ul>
+      </div>
+      <div class="footer-social">
+        <strong>Sitios de Interés:</strong>
+        <ul>
+          <li><a href="https://www.utalca.cl" target="_blank" rel="noopener">Portal Corporativo</a></li>
+          <li><a href="https://github.com/joaquinzapata111-art/evaluacion3-interfaces-supermercado" target="_blank" rel="noopener">Repositorio GitHub</a></li>
+          <li><a href="#redes-instagram" onclick="return false;">Instagram</a></li>
+          <li><a href="#redes-linkedin" onclick="return false;">LinkedIn</a></li>
+        </ul>
+      </div>
+    </div>
+    <div class="footer-copy">
+      &copy; 2026 SuperMarket Gestión S.A. - Todos los derechos reservados. Sistema de Gestión de Pedidos.
+    </div>
+  </footer>
+
+  <!-- MODAL GENÉRICO REUTILIZABLE -->
+  <div id="app-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+    <div class="modal-box">
+      <h3 id="modal-title">Aviso del Sistema</h3>
+      <p id="modal-message"></p>
+      <div id="modal-actions" class="modal-actions"></div>
+    </div>
+  </div>
+
+  <script src="js/app.js"></script>
+</body>
+</html>
