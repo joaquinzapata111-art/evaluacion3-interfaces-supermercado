@@ -23,7 +23,7 @@ let pedidosDB = [
     id: "PED-1001",
     nombre: "Camila Andrea Soto",
     run: "18.456.789-K",
-    telefono: "+56987654321",
+    telefono: "+56 9 8765 4321",
     correo: "camila@soto.cl",
     direccion: "Av. San Miguel 1420, Talca",
     items: [
@@ -40,6 +40,136 @@ let pedidoEnProcesoId = null;
 // Formateador CLP
 function formatCLP(monto) {
   return "$" + Number(monto || 0).toLocaleString("es-CL");
+}
+
+// Formateo predictivo de RUN / RUT chileno (7 u 8 dígitos + DV, 'k' -> 'K')
+function formatearRUNPredictivo(valorCrudo) {
+  const limpio = String(valorCrudo || "")
+    .toUpperCase()
+    .replace(/[^0-9K]/g, "");
+
+  if (!limpio) return "";
+
+  let cuerpo = limpio;
+  let dv = "";
+
+  if (limpio.length >= 2) {
+    const ultimo = limpio.slice(-1);
+    if (/[0-9K]/.test(ultimo)) {
+      dv = ultimo;
+      cuerpo = limpio.slice(0, -1).replace(/K/g, "");
+    }
+  } else {
+    cuerpo = limpio.replace(/K/g, "");
+  }
+
+  cuerpo = cuerpo.slice(0, 8);
+  if (cuerpo.length === 8 && dv === "K" && limpio.length <= 8) {
+    cuerpo = cuerpo.slice(0, 7);
+    dv = "K";
+  }
+
+  if (!cuerpo) return dv;
+
+  let cuerpoFormateado = cuerpo;
+  if (cuerpo.length > 3) {
+    const partes = [];
+    let idx = cuerpo.length;
+    while (idx > 0) {
+      const inicio = Math.max(0, idx - 3);
+      partes.unshift(cuerpo.slice(inicio, idx));
+      idx = inicio;
+    }
+    cuerpoFormateado = partes.join(".");
+  }
+
+  if (cuerpo.length >= 7 || (dv && cuerpo.length > 0)) {
+    return dv ? `${cuerpoFormateado}-${dv}` : `${cuerpoFormateado}-`;
+  }
+
+  return cuerpoFormateado;
+}
+
+const runInputEl = document.getElementById("ped-run");
+if (runInputEl) {
+  runInputEl.addEventListener("input", function () {
+    this.value = formatearRUNPredictivo(this.value);
+  });
+}
+
+// Formateo automático de teléfono manteniendo libertad para borrar o editar (ej: +56 9 8765 4321)
+function formatearTelefonoEditable(valorCrudo) {
+  const raw = String(valorCrudo || "");
+  const tieneMas = raw.trimStart().startsWith("+");
+  const digitos = raw.replace(/\D/g, "").slice(0, 11);
+
+  if (!digitos) {
+    return tieneMas ? "+" : "";
+  }
+
+  const prefijo = tieneMas ? "+" : "";
+
+  if (digitos.startsWith("569")) {
+    const codigoPais = digitos.slice(0, 2); // 56
+    const movil = digitos.slice(2, 3); // 9
+    const resto = digitos.slice(3); // hasta 8 dígitos
+    const parte1 = resto.slice(0, 4);
+    const parte2 = resto.slice(4, 8);
+    let out = `${prefijo}${codigoPais} ${movil}`;
+    if (parte1) out += ` ${parte1}`;
+    if (parte2) out += ` ${parte2}`;
+    return out;
+  }
+
+  if (digitos.startsWith("56") && digitos.length >= 2) {
+    const codigoPais = digitos.slice(0, 2);
+    const resto = digitos.slice(2);
+    if (!resto) return `${prefijo}${codigoPais} `;
+    const p1 = resto.slice(0, 4);
+    const p2 = resto.slice(4, 8);
+    let out = `${prefijo}${codigoPais} ${p1}`;
+    if (p2) out += ` ${p2}`;
+    return out;
+  }
+
+  // Si el usuario borró el 56 o ingresó otro formato numérico, lo separa en bloques legibles sin forzar +56 9
+  const bloques = [];
+  for (let i = 0; i < digitos.length; i += 4) {
+    bloques.push(digitos.slice(i, i + 4));
+  }
+  return `${prefijo}${bloques.join(" ")}`;
+}
+
+function inicializarTelefonoPorDefecto() {
+  const telEl = document.getElementById("ped-telefono");
+  if (telEl && !telEl.value.trim()) {
+    telEl.value = "+56 9 ";
+  }
+}
+
+const telInputEl = document.getElementById("ped-telefono");
+if (telInputEl) {
+  telInputEl.value = "+56 9 ";
+  telInputEl.addEventListener("input", function () {
+    this.value = formatearTelefonoEditable(this.value);
+  });
+}
+
+// Normaliza estado de producto según stock (RIU 6)
+function normalizarEstadoProducto(prod) {
+  if (Number(prod.cantidad) <= 0) {
+    prod.cantidad = 0;
+    prod.estado = "Deshabilitado";
+  }
+  return prod;
+}
+
+// Verifica si alguna palabra del nombre contiene las letras consecutivas (RIU 4)
+function coincidePalabraConsecutiva(nombreProducto, consulta) {
+  const q = consulta.trim().toLowerCase();
+  if (q.length < 3) return false;
+  const palabras = nombreProducto.toLowerCase().split(/[\s\-_/().,]+/).filter(Boolean);
+  return palabras.some(palabra => palabra.includes(q));
 }
 
 // Sistema de Modales
@@ -99,7 +229,6 @@ document.getElementById("login-form").addEventListener("submit", function (e) {
     return;
   }
 
-  // Login exitoso
   failedAttempts[userInput] = 0;
   currentUser = { username: userInput, ...foundUser };
   actualizarInterfazPorPerfil();
@@ -133,20 +262,17 @@ function actualizarInterfazPorPerfil() {
     document.getElementById("welcome-message").textContent = `Bienvenido USUARIO (${currentUser.nombre})`;
 
     if (currentUser.role === "admin") {
-      // RIU 8: Solo Home, Productos y Procesamiento de Pedido
       menuItems.push(
         { id: "productos", label: "Productos" },
         { id: "procesamiento", label: "Procesamiento de Pedido" }
       );
     } else if (currentUser.role === "user") {
-      // RIU 9: Solo Home, Pedidos y Pedido Ingresado
       menuItems.push(
         { id: "pedidos", label: "Pedidos" },
         { id: "pedidos-ingresados", label: "Pedido Ingresado" }
       );
     }
 
-    // Accesos rápidos en Dashboard
     const quickLinks = document.getElementById("dashboard-cards");
     quickLinks.innerHTML = "";
     menuItems.filter(m => m.id !== "home").forEach(m => {
@@ -162,7 +288,6 @@ function actualizarInterfazPorPerfil() {
     dashboardContainer.classList.add("hidden");
   }
 
-  // Sincronizar menú HEAD y FOOT (RIU 1)
   navList.innerHTML = "";
   footerNav.innerHTML = "";
   menuItems.forEach(item => {
@@ -176,7 +301,7 @@ function actualizarInterfazPorPerfil() {
   });
 }
 
-// RIU 10: Bloqueo estricto de acceso cruzado entre perfiles (incluso manipulando hash/URL)
+// RIU 10: Bloqueo estricto de acceso cruzado entre perfiles
 function navigateTo(viewId) {
   const allowedByRole = {
     guest: ["home"],
@@ -201,7 +326,10 @@ function navigateTo(viewId) {
     a.classList.toggle("active", a.dataset.view === viewId);
   });
 
-  if (viewId === "pedidos") inicializarTablaDetallePedido();
+  if (viewId === "pedidos") {
+    inicializarTelefonoPorDefecto();
+    inicializarTablaDetallePedido();
+  }
   if (viewId === "pedidos-ingresados") renderizarPedidosIngresados();
   if (viewId === "productos") {
     volverListaProductosDirecto();
@@ -232,6 +360,34 @@ function inicializarTablaDetallePedido(itemsExistentes = null) {
   recalcularTotalPedido();
 }
 
+function getStockDisponibleParaFila(prodNumero, trActual, editPedidoId) {
+  const prod = productosDB.find(p => p.numero === prodNumero);
+  if (!prod) return 0;
+  normalizarEstadoProducto(prod);
+  if (prod.estado !== "Habilitado" || prod.cantidad <= 0) return 0;
+
+  let disponible = prod.cantidad;
+
+  if (editPedidoId) {
+    const pedOriginal = pedidosDB.find(p => p.id === editPedidoId);
+    if (pedOriginal) {
+      const itemPrev = pedOriginal.items.find(it => it.productoNumero === prodNumero);
+      if (itemPrev) disponible += Number(itemPrev.cantidad) || 0;
+    }
+  }
+
+  document.querySelectorAll("#detalle-tbody tr").forEach(row => {
+    if (row === trActual) return;
+    const pInp = row.querySelector(".det-producto");
+    const cInp = row.querySelector(".det-cantidad");
+    if (pInp.dataset.prodNum === prodNumero) {
+      disponible -= Number(cInp.value) || 0;
+    }
+  });
+
+  return Math.max(0, disponible);
+}
+
 function crearFilaDetalleDOM(item = null) {
   const tbody = document.getElementById("detalle-tbody");
   const tr = document.createElement("tr");
@@ -257,7 +413,23 @@ function crearFilaDetalleDOM(item = null) {
   const dropdown = tr.querySelector(".search-dropdown");
 
   inputCant.addEventListener("input", () => {
-    if (Number(inputCant.value) > 100) inputCant.value = 100;
+    let val = Number(inputCant.value);
+    if (val < 0) val = 0;
+    if (val > 100) val = 100;
+
+    const pNum = inputProd.dataset.prodNum;
+    if (pNum) {
+      const editId = document.getElementById("edit-pedido-id").value;
+      const maxStock = Math.min(100, getStockDisponibleParaFila(pNum, tr, editId));
+      if (val > maxStock) {
+        val = maxStock;
+        showModal("Stock Máximo Alcanzado", `Solo hay ${maxStock} unidad(es) disponible(s) para este producto (máx. 100).`);
+      }
+    }
+
+    if (inputCant.value !== "") {
+      inputCant.value = val || "";
+    }
     actualizarFilaVenta(tr);
   });
 
@@ -272,12 +444,10 @@ function crearFilaDetalleDOM(item = null) {
       return;
     }
 
-    // RIU 4 y RIU 6: Coincidencia de 3 letras consecutivas y excluir cantidad === 0 o Deshabilitado
-    const matches = productosDB.filter(p =>
-      p.cantidad > 0 &&
-      p.estado === "Habilitado" &&
-      p.nombre.toLowerCase().includes(query)
-    );
+    const matches = productosDB.filter(p => {
+      normalizarEstadoProducto(p);
+      return p.cantidad > 0 && p.estado === "Habilitado" && coincidePalabraConsecutiva(p.nombre, query);
+    });
 
     dropdown.innerHTML = "";
     if (matches.length === 0) {
@@ -290,7 +460,11 @@ function crearFilaDetalleDOM(item = null) {
           inputProd.value = m.nombre;
           inputProd.dataset.prodNum = m.numero;
           inputProd.dataset.unitPrice = m.valor;
-          if (!inputCant.value) inputCant.value = 1;
+          const editId = document.getElementById("edit-pedido-id").value;
+          const maxStock = Math.min(100, getStockDisponibleParaFila(m.numero, tr, editId));
+          let cantActual = Number(inputCant.value) || 1;
+          if (cantActual > maxStock) cantActual = maxStock;
+          inputCant.value = cantActual > 0 ? cantActual : "";
           dropdown.classList.add("hidden");
           actualizarFilaVenta(tr);
         };
@@ -336,7 +510,6 @@ function agregarFilaPedido() {
 function eliminarFilaPedido() {
   const tbody = document.getElementById("detalle-tbody");
   const rows = Array.from(tbody.querySelectorAll("tr"));
-  // Regla RIU 4: No eliminar filas con productos ingresados, mantener mínimo 1 fila en blanco
   const emptyRows = rows.filter(r => !r.querySelector(".det-producto").dataset.prodNum && !r.querySelector(".det-producto").value.trim());
   if (emptyRows.length <= 1) {
     showModal("Acción Restringida (RIU 4)", "Debe mantener al menos una fila en blanco y no se pueden eliminar filas con productos ingresados.");
@@ -363,6 +536,7 @@ function confirmarBorrarPedido() {
         document.getElementById("edit-pedido-id").value = "";
         document.getElementById("pedidos-form-title").textContent = "Ingreso de Pedidos";
         limpiarErroresFormulario("pedido-form");
+        inicializarTelefonoPorDefecto();
         inicializarTablaDetallePedido();
       }
     }
@@ -385,72 +559,126 @@ document.getElementById("pedido-form").addEventListener("submit", function (e) {
   const dirEl = document.getElementById("ped-direccion");
 
   const errores = [];
-  const regexSoloTexto = /^[a-zA-ZÁÉÍÓÚáéíóúÑñ\s]+$/;
-  const regexRUN = /^\d{1,2}\.\d{3}\.\d{3}-[\dK]$/;
-  const regexTel = /^\+\d{8,11}$/;
-  const regexCorreo = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+  const regexNombreApellido = /^[a-zA-ZÁÉÍÓÚáéíóúÑñ]+(?:\s+[a-zA-ZÁÉÍÓÚáéíóúÑñ]+)+$/;
+  const regexRUN = /^(?:\d{1,2}\.\d{3}\.\d{3}|\d\.\d{3}\.\d{3})-[\dK]$/;
+  // Requiere extensión de dominio de al menos 2 letras (ej: nombre@apellido.cl)
+  const regexCorreo = /^[^\s@]+@[^\s@]+\.[a-zA-Z]{2,}$/;
 
-  if (!nombreEl.value.trim() || !regexSoloTexto.test(nombreEl.value.trim())) {
+  const nombreVal = nombreEl.value.trim();
+  const runVal = formatearRUNPredictivo(runEl.value.trim());
+  runEl.value = runVal;
+
+  const telFormateado = formatearTelefonoEditable(telEl.value.trim());
+  telEl.value = telFormateado;
+  const telDigitos = telFormateado.replace(/\D/g, "");
+  const telValido = telDigitos.length >= 8 && telDigitos.length <= 12;
+
+  const correoVal = correoEl.value.trim();
+  const dirVal = dirEl.value.trim();
+
+  if (!nombreVal || nombreVal.length > 255 || !regexNombreApellido.test(nombreVal)) {
     nombreEl.classList.add("input-error");
-    errores.push("Nombre completo (solo texto)");
+    errores.push("Nombre completo (al menos un nombre y un apellido, solo texto, máx. 255 caracteres)");
   }
-  if (!regexRUN.test(runEl.value.trim())) {
+  if (!runVal || runVal.length > 255 || !regexRUN.test(runVal)) {
     runEl.classList.add("input-error");
     errores.push("RUN (ej: 12.345.678-K con K mayúscula)");
   }
-  if (!regexTel.test(telEl.value.trim())) {
+  if (!telValido) {
     telEl.classList.add("input-error");
-    errores.push("Teléfono (ej: +56987654321)");
+    errores.push("Teléfono (código país + número, máx. 12 dígitos, ej: +56 9 8765 4321)");
   }
-  if (!regexCorreo.test(correoEl.value.trim())) {
+  if (!correoVal || correoVal.length > 255 || !regexCorreo.test(correoVal)) {
     correoEl.classList.add("input-error");
-    errores.push("Correo electrónico válido");
+    errores.push("Correo electrónico válido con extensión completa (ej: nombre@apellido.cl)");
   }
-  if (!dirEl.value.trim()) {
+  if (!dirVal || dirVal.length > 255) {
     dirEl.classList.add("input-error");
-    errores.push("Dirección");
+    errores.push("Dirección (obligatoria, máx. 255 caracteres)");
   }
 
+  const editId = document.getElementById("edit-pedido-id").value;
   const items = [];
+  let errorDetalle = false;
+
   document.querySelectorAll("#detalle-tbody tr").forEach(tr => {
     const prodInp = tr.querySelector(".det-producto");
     const cantInp = tr.querySelector(".det-cantidad");
     const pNum = prodInp.dataset.prodNum;
+    const rawNombre = prodInp.value.trim();
     const cant = Number(cantInp.value);
-    const unit = Number(prodInp.dataset.unitPrice);
-    if (pNum && cant > 0 && cant <= 100) {
-      items.push({
-        productoNumero: pNum,
-        nombre: prodInp.value,
-        cantidad: cant,
-        valorUnitario: unit,
-        valorVenta: cant * unit
-      });
+
+    if (!pNum && !rawNombre && !cantInp.value) return;
+
+    const prodCatalogo = productosDB.find(p => p.numero === pNum);
+    if (!prodCatalogo) {
+      prodInp.classList.add("input-error");
+      errorDetalle = true;
+      return;
     }
+
+    normalizarEstadoProducto(prodCatalogo);
+    const maxStock = Math.min(100, getStockDisponibleParaFila(pNum, tr, editId));
+
+    if (prodCatalogo.estado !== "Habilitado" || prodCatalogo.cantidad <= 0 || isNaN(cant) || cant <= 0 || cant > maxStock) {
+      cantInp.classList.add("input-error");
+      errorDetalle = true;
+      return;
+    }
+
+    const unit = Number(prodCatalogo.valor);
+    items.push({
+      productoNumero: prodCatalogo.numero,
+      nombre: prodCatalogo.nombre,
+      cantidad: cant,
+      valorUnitario: unit,
+      valorVenta: cant * unit
+    });
   });
+
+  if (errorDetalle) {
+    errores.push("Cantidad o producto inválido / sin stock suficiente (máx. 100)");
+  }
 
   if (items.length === 0) {
     errores.push("Al menos un producto válido en el detalle del pedido");
   }
 
   if (errores.length > 0) {
-    showModal("Error de Validación (RIU 4)", `Por favor complete o corrija los siguientes campos obligatorios: ${errores.join(", ")}.`);
+    showModal("Error de Validación (RIU 4)", `Por favor corrija los siguientes campos: ${errores.join("; ")}.`);
     return;
   }
 
+  if (editId) {
+    const pedAnterior = pedidosDB.find(p => p.id === editId);
+    if (pedAnterior) {
+      pedAnterior.items.forEach(it => {
+        const prod = productosDB.find(p => p.numero === it.productoNumero);
+        if (prod) prod.cantidad += Number(it.cantidad) || 0;
+      });
+    }
+  }
+
+  items.forEach(it => {
+    const prod = productosDB.find(p => p.numero === it.productoNumero);
+    if (prod) {
+      prod.cantidad = Math.max(0, Number(prod.cantidad) - Number(it.cantidad));
+      normalizarEstadoProducto(prod);
+    }
+  });
+
   const total = items.reduce((acc, it) => acc + it.valorVenta, 0);
-  const editId = document.getElementById("edit-pedido-id").value;
 
   if (editId) {
     const idx = pedidosDB.findIndex(p => p.id === editId);
     if (idx !== -1) {
       pedidosDB[idx] = {
         ...pedidosDB[idx],
-        nombre: nombreEl.value.trim(),
-        run: runEl.value.trim(),
-        telefono: telEl.value.trim(),
-        correo: correoEl.value.trim(),
-        direccion: dirEl.value.trim(),
+        nombre: nombreVal,
+        run: runVal,
+        telefono: telFormateado,
+        correo: correoVal,
+        direccion: dirVal,
         items,
         total
       };
@@ -459,11 +687,11 @@ document.getElementById("pedido-form").addEventListener("submit", function (e) {
     const nuevoId = "PED-" + (1001 + pedidosDB.length);
     pedidosDB.push({
       id: nuevoId,
-      nombre: nombreEl.value.trim(),
-      run: runEl.value.trim(),
-      telefono: telEl.value.trim(),
-      correo: correoEl.value.trim(),
-      direccion: dirEl.value.trim(),
+      nombre: nombreVal,
+      run: runVal,
+      telefono: telFormateado,
+      correo: correoVal,
+      direccion: dirVal,
       items,
       total,
       vb: "Pendiente",
@@ -474,6 +702,7 @@ document.getElementById("pedido-form").addEventListener("submit", function (e) {
   document.getElementById("pedido-form").reset();
   document.getElementById("edit-pedido-id").value = "";
   document.getElementById("pedidos-form-title").textContent = "Ingreso de Pedidos";
+  inicializarTelefonoPorDefecto();
   inicializarTablaDetallePedido();
   showModal("Pedido Guardado", "El pedido ha sido registrado exitosamente.", [
     { text: "Ver Pedidos Ingresados", className: "btn-primary", onClick: () => navigateTo("pedidos-ingresados") }
@@ -526,7 +755,7 @@ function editarPedidoSeleccionado() {
   document.getElementById("edit-pedido-id").value = ped.id;
   document.getElementById("ped-nombre").value = ped.nombre;
   document.getElementById("ped-run").value = ped.run;
-  document.getElementById("ped-telefono").value = ped.telefono;
+  document.getElementById("ped-telefono").value = formatearTelefonoEditable(ped.telefono);
   document.getElementById("ped-correo").value = ped.correo;
   document.getElementById("ped-direccion").value = ped.direccion;
   inicializarTablaDetallePedido(ped.items);
@@ -544,6 +773,13 @@ function eliminarPedidoSeleccionado() {
       text: "Eliminar",
       className: "btn-danger",
       onClick: () => {
+        const pedAEliminar = pedidosDB.find(p => p.id === id);
+        if (pedAEliminar) {
+          pedAEliminar.items.forEach(it => {
+            const prod = productosDB.find(p => p.numero === it.productoNumero);
+            if (prod) prod.cantidad += Number(it.cantidad) || 0;
+          });
+        }
         pedidosDB = pedidosDB.filter(p => p.id !== id);
         renderizarPedidosIngresados();
       }
@@ -562,8 +798,7 @@ function renderizarProductos() {
   const tbody = document.getElementById("tbody-productos");
   tbody.innerHTML = "";
   productosDB.forEach(prod => {
-    // Regla RIU 6: Si cantidad es 0, queda deshabilitado automáticamente
-    if (prod.cantidad === 0) prod.estado = "Deshabilitado";
+    normalizarEstadoProducto(prod);
     const tr = document.createElement("tr");
     tr.innerHTML = `
       <td><input type="checkbox" class="chk-producto" value="${prod.numero}" onchange="seleccionUnicaCheckbox(this, '.chk-producto')" /></td>
@@ -598,6 +833,7 @@ function abrirFormProducto(modo) {
       return;
     }
     const prod = productosDB.find(p => p.numero === selNum);
+    normalizarEstadoProducto(prod);
     document.getElementById("prod-form-title").textContent = `Editar Producto (${prod.numero})`;
     numInp.value = prod.numero;
     numInp.disabled = true;
@@ -610,7 +846,7 @@ function abrirFormProducto(modo) {
     if (enUso) {
       estInp.disabled = true;
       valInp.disabled = true;
-      noteEl.textContent = "Regla RIU 6: Este producto está asociado a pedidos activos/históricos; no se puede deshabilitar ni modificar su valor.";
+      noteEl.textContent = "Regla RIU 6: Este producto está asociado a pedidos; no se puede deshabilitar ni modificar su valor.";
     } else if (prod.estado === "Deshabilitado") {
       valInp.disabled = true;
       noteEl.textContent = "Regla RIU 6: El valor de un producto deshabilitado no puede ser modificado.";
@@ -658,7 +894,7 @@ document.getElementById("producto-form").addEventListener("submit", function (e)
   const numero = document.getElementById("prod-numero").value.trim();
   const nombre = document.getElementById("prod-nombre").value.trim();
   const cantidad = Number(document.getElementById("prod-cantidad").value);
-  const valor = Number(document.getElementById("prod-valor").value);
+  let valor = Number(document.getElementById("prod-valor").value);
   let estado = document.getElementById("prod-estado").value;
 
   if (!numero || !nombre || isNaN(cantidad) || cantidad < 0 || isNaN(valor) || valor <= 0) {
@@ -666,19 +902,26 @@ document.getElementById("producto-form").addEventListener("submit", function (e)
     return;
   }
 
-  // Regla RIU 6: Cantidad 0 deshabilita automáticamente
-  if (cantidad === 0) estado = "Deshabilitado";
-
   if (modo === "crear") {
     if (productosDB.some(p => p.numero === numero)) {
       showModal("Código Duplicado", "Ya existe un producto con ese número.");
       return;
     }
-    productosDB.push({ numero, nombre, cantidad, valor, estado });
+    const nuevoProd = normalizarEstadoProducto({ numero, nombre, cantidad, valor, estado });
+    productosDB.push(nuevoProd);
   } else {
     const idx = productosDB.findIndex(p => p.numero === numero);
     if (idx !== -1) {
-      productosDB[idx] = { numero, nombre, cantidad, valor, estado };
+      const actual = productosDB[idx];
+      const enUso = productoEstaEnUso(numero);
+      if (enUso) {
+        estado = actual.estado;
+        valor = actual.valor;
+      } else if (actual.estado === "Deshabilitado") {
+        valor = actual.valor;
+      }
+      const actualizado = normalizarEstadoProducto({ numero, nombre, cantidad, valor, estado });
+      productosDB[idx] = actualizado;
     }
   }
 
@@ -746,7 +989,7 @@ function iniciarPaso2Procesamiento() {
     <p><strong>Dirección:</strong> ${ped.direccion}</p>
     <p><strong>Detalle de Productos:</strong></p>
     <ul>${itemsHtml}</ul>
-    <p style="margin-top:0.5rem;"><strong>Total Pedido:</strong> ${formatCLP(ped.total)}</p>
+    <p class="info-note"><strong>Total Pedido:</strong> ${formatCLP(ped.total)}</p>
   `;
 
   const vbSelect = document.getElementById("proc-vb");
